@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -299,6 +300,9 @@ ON CONFLICT (name) DO NOTHING`,
 		`["@playwright/mcp","--headless"]`); err != nil {
 		return fmt.Errorf("seed browser mcp: %w", err)
 	}
+	if err := d.seedCVEIntelMCP(); err != nil {
+		return fmt.Errorf("seed CVE intel mcp: %w", err)
+	}
 	// NOTE: the placeholder ScopeSentry data-source MCP (empty URL + empty X-API-Key,
 	// disabled) is seeded directly in schema.sql §F so a raw `psql < schema.sql` init
 	// also gets it. schema.sql is Exec'd on every startup, so it stays idempotent.
@@ -318,6 +322,56 @@ ON CONFLICT (name) DO NOTHING`,
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
 	return nil
+}
+
+// seedCVEIntelMCP makes the read-only OSV MCP available to task agents once.
+// The marker, server and visibility rows commit together. Later edits, including
+// disabling or deleting the MCP or removing an agent's access, remain untouched.
+func (d *DB) seedCVEIntelMCP() error {
+	const scriptPath = "/app/tools/cve_intel_mcp/server.py"
+	if _, err := os.Stat(scriptPath); errors.Is(err, os.ErrNotExist) {
+		return nil // A binary-only update cannot install the MCP script.
+	} else if err != nil {
+		return err
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var marker string
+	err = tx.QueryRow(`
+INSERT INTO settings(key, value)
+VALUES ('cve_intel_mcp_seed_v1', 'true')
+ON CONFLICT (key) DO NOTHING
+RETURNING key`).Scan(&marker)
+	if errors.Is(err, sql.ErrNoRows) {
+		return tx.Commit()
+	}
+	if err != nil {
+		return err
+	}
+	var serverID int64
+	err = tx.QueryRow(`
+INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
+VALUES ('cve-intel', 'stdio', 'python3', '["/app/tools/cve_intel_mcp/server.py"]', '{}', true)
+ON CONFLICT (name) DO NOTHING
+RETURNING id`).Scan(&serverID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return tx.Commit() // Existing user-owned configuration wins.
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`
+INSERT INTO agent_visibility(agent_id, resource_kind, resource_id, enabled)
+SELECT id, 'mcp', $1, true FROM agents
+WHERE key IN ('worker', 'pentest')
+ON CONFLICT DO NOTHING`, serverID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // seedDefaultAssetInterceptRules inserts the built-in asset blocklist (fuzzy
