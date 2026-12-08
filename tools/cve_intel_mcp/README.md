@@ -12,19 +12,12 @@
 
 PoC 结果只包含参考资料，不下载或执行外部脚本，也不会自动向目标发送验证请求。外部公告和链接应作为不可信资料处理；核对漏洞的适用条件及测试授权后，再使用独立的验证流程。
 
-## 在 ARTEX 中配置
+## 在 ARTEX 中使用
 
-运行镜像已把 `server.py` 放在 `/app/tools/cve_intel_mcp/server.py`，并包含 Python 3。进入 **系统设置 → MCP → 添加 MCP**：
+Docker 镜像包含 Python 3 和 `/app/tools/cve_intel_mcp/server.py`。首次使用包含该脚本的镜像启动时，ARTEX 自动添加并启用 `cve-intel` MCP，默认授予 `worker` 和 `pentest` Agent 使用权。仅替换 Go 二进制而未更新镜像时不会登记缺少脚本的 MCP；重建镜像后会自动接入。已有同名 MCP 的配置不会被覆盖；首次接入后，管理员在 **系统设置 → MCP** 中对它的启停、命令、参数和 Agent 可见性所做的修改也不会被后续启动还原。
 
-| 字段 | 值 |
-| --- | --- |
-| 名称 | `cve-intel`（可自定） |
-| 传输 | `stdio（本地）` |
-| 命令 | `python3` |
-| 参数 | `/app/tools/cve_intel_mcp/server.py` |
+打开 `cve-intel` 的**工具列表**，点击**刷新**可确认发现三个工具。其他 Agent 需要使用时，可在 MCP 卡片的“可见性（按 Agent 授权）”中授权，或在对应 Agent 的 MCP 设置中开启。查询按生态、软件包和精确版本匹配；只有服务名称或粗略指纹时，应先核实对应软件包，不能把候选结果当作已确认漏洞。
 
-对应的配置字段为 `command="python3"`、`args=["/app/tools/cve_intel_mcp/server.py"]`。界面中的“参数”输入框以空格分隔参数，因此只填脚本路径，不填 JSON 数组。
-
-保存并启用 MCP 后，打开该 MCP 的**工具列表**，点击**刷新**确认发现三个工具。随后在 MCP 卡片的“可见性（按 Agent 授权）”中勾选需要使用它的 Agent；也可以在 **系统设置 → Agent → 对应 Agent → MCP** 中设置可见性。未授权的 Agent 不会获得这些工具。
+在非 Docker 环境运行 ARTEX 时，请把此 MCP 的脚本参数改为本机 `server.py` 的实际路径，并确保 `python3` 可用。
 
 查询时运行容器需要能访问 OSV 的公开 API。若产品、版本或安装方式无法可靠识别，应把匹配结果标为候选，并结合厂商公告复核。

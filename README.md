@@ -102,7 +102,7 @@ docker compose up -d          # 拉取 autumn27/artex 镜像 + postgres
 旧版 SSE 服务通常使用 `GET /sse` 建立事件流，再通过服务返回的
 `/message?sessionId=...` 接收 JSON-RPC 请求；配置时将 URL 填为 `/sse`，请求头按
 `Authorization=Bearer <token>` 填写。
-仓库提供的只读 CVE 情报 stdio MCP 配置见
+内置只读 CVE 情报 stdio MCP 的接入与使用说明见
 [`tools/cve_intel_mcp/README.md`](tools/cve_intel_mcp/README.md)。
 
 ### 方式三：下载预编译二进制（Releases）
