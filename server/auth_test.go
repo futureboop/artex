@@ -27,7 +27,10 @@ func TestAuthenticationBoundary(t *testing.T) {
 		method, path, token string
 		want                int
 	}{
-		{"GET", "/api/health", "", 204},
+		{"GET", "/api/health", "", 404},
+		{"HEAD", "/api/health", "", 404},
+		{"GET", "/api/health", "invalid", 404},
+		{"GET", "/api/health", token, 204},
 		{"GET", "/api/auth/status", "", 204},
 		{"POST", "/api/auth/login", "", 204},
 		{"POST", "/api/auth/init", "", 204},
@@ -121,6 +124,44 @@ func TestAuthenticationBoundary(t *testing.T) {
 			t.Fatalf("bearer mutation status=%d, want 204", w.Code)
 		}
 	})
+}
+
+func TestHealthRequiresAuthenticationWithoutExposingVersion(t *testing.T) {
+	key := []byte("test-only-key-for-health-boundary")
+	s := &Server{jwtKey: key}
+	h := s.Handler()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/api/health", nil))
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), BuildVersion) {
+			t.Fatalf("anonymous %s health: status=%d body=%q", method, w.Code, w.Body.String())
+		}
+	}
+	token, err := signJWT(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("authenticated health: status=%d headers=%v", w.Code, w.Header())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != 2 || body["ok"] != true || body["version"] != BuildVersion {
+		t.Fatalf("unexpected authenticated health: %v", body)
+	}
+	cookieRequest := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	cookieRequest.AddCookie(&http.Cookie{Name: "artex_token", Value: token})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, cookieRequest)
+	if w.Code != http.StatusOK {
+		t.Fatalf("authenticated cookie health: status=%d", w.Code)
+	}
 }
 
 func TestHandlerRejectsAnonymousSensitiveRoutes(t *testing.T) {
