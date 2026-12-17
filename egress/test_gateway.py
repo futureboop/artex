@@ -68,7 +68,14 @@ class GatewayTests(unittest.TestCase):
     def test_config_only_routes_via_socks_and_rejects_icmp(self):
         config = gateway.sing_box_config(ipaddress.IPv4Address("203.0.113.10"), 1080, "u", "p")
         self.assertEqual(config["route"]["final"], "proxy")
-        self.assertEqual(config["route"]["rules"], [{"network": "icmp", "action": "reject"}])
+        self.assertEqual(config["route"]["rules"], [
+            {"inbound": "transparent", "port": 53, "action": "hijack-dns"},
+            {"network": "icmp", "action": "reject"},
+        ])
+        resolver = config["dns"]["servers"][0]
+        self.assertEqual(resolver["server"], "8.8.8.8")
+        self.assertEqual(resolver["tls"]["server_name"], "dns.google")
+        self.assertEqual(resolver["detour"], "proxy")
         self.assertEqual(config["outbounds"][0]["type"], "socks")
         self.assertEqual(config["inbounds"][0]["strict_route"], True)
         json.dumps(config)

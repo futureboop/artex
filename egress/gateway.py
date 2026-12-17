@@ -9,9 +9,11 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
+import time
 from urllib.parse import unquote, urlsplit
 
 
@@ -23,6 +25,7 @@ LOCAL_SUBNETS = [
     ).split(",")
 ]
 CONFIG_PATH = "/run/artex-egress/config.json"
+DNS_BRIDGE_BINARY = "/usr/local/bin/artex-dnsbridge"
 
 
 def read_exact(sock, size):
@@ -103,7 +106,14 @@ def sing_box_config(host, port, username, password):
         "log": {"level": "warn"},
         "dns": {
             "servers": [
-                {"type": "https", "tag": "remote-dns", "server": "1.1.1.1", "detour": "proxy"}
+                {
+                    "type": "https",
+                    "tag": "remote-dns",
+                    "server": "8.8.8.8",
+                    "path": "/dns-query",
+                    "tls": {"enabled": True, "server_name": "dns.google"},
+                    "detour": "proxy",
+                }
             ],
             "final": "remote-dns",
         },
@@ -124,7 +134,11 @@ def sing_box_config(host, port, username, password):
         "outbounds": [outbound],
         "route": {
             "auto_detect_interface": True,
-            "rules": [{"network": "icmp", "action": "reject"}],
+            # Explicit TUN DNS addresses need a matching route action.
+            "rules": [
+                {"inbound": "transparent", "port": 53, "action": "hijack-dns"},
+                {"network": "icmp", "action": "reject"},
+            ],
             "final": "proxy",
         },
     }
@@ -163,6 +177,37 @@ table inet artex_egress {{
     subprocess.run(["nft", "-f", "-"], input=rules, text=True, check=True)
 
 
+def run_services():
+    stopping = False
+
+    def stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    bridge = subprocess.Popen([DNS_BRIDGE_BINARY])
+    sing_box = subprocess.Popen(["sing-box", "run", "-c", CONFIG_PATH])
+    try:
+        while not stopping:
+            if sing_box.poll() is not None:
+                raise RuntimeError("sing-box exited")
+            if bridge.poll() is not None:
+                print("[egress] DNS bridge exited; restarting it", file=sys.stderr, flush=True)
+                bridge = subprocess.Popen([DNS_BRIDGE_BINARY])
+            time.sleep(1)
+    finally:
+        for process in (bridge, sing_box):
+            if process.poll() is None:
+                process.terminate()
+        for process in (bridge, sing_box):
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
 def main():
     host, port, username, password = parse_proxy(os.environ["ARTEX_EGRESS_SOCKS5"])
     relay = udp_relay_address(host, port, username, password)
@@ -178,7 +223,7 @@ def main():
     subprocess.run(["sing-box", "check", "-c", CONFIG_PATH], check=True)
     install_kill_switch(host, port, relay, detect_wan_interface(host))
     print("[egress] kill switch active; SOCKS5 TCP/UDP relay pinned", flush=True)
-    os.execvp("sing-box", ["sing-box", "run", "-c", CONFIG_PATH])
+    run_services()
 
 
 if __name__ == "__main__":

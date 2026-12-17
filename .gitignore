@@ -44,6 +44,8 @@ Thumbs.db
 /artex.upgrade.json
 /server/webui/dist/
 /dist/
+/egress/artex-dnsbridge
+/egress/artex-dnsbridge-bin
 
 # native Android client
 /android/.gradle/
