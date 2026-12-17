@@ -236,7 +236,7 @@ function interceptPageQuery(page: number, size: number, filter: InterceptApprova
 
 export const api = {
   // 后端应用版本号（release 时由 ldflags 注入，默认 "dev"）。
-  health: () => get<{ ok: boolean; service: string; version: string }>("/health"),
+  health: () => http<{ ok: boolean; version: string }>("/health", { cache: "no-store" }),
 
   // ---- auth ----
   authStatus: () => get<{ initialized: boolean }>("/auth/status"),

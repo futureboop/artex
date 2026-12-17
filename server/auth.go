@@ -221,12 +221,23 @@ func cookieMutationOriginAllowed(r *http.Request) bool {
 }
 
 // requireAuth wraps h with JWT validation.
-// Only the exact public login, initialization, status and health routes are exempt.
+// Only the exact public login, initialization and status routes are exempt.
 func (s *Server) requireAuth(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.EscapedPath()
+		// Health checks are available to administrators but should look absent to
+		// anonymous callers, without exposing a distinct auth error or version.
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/api/health" {
+			if !s.verifyToken(extractToken(r)) {
+				w.Header().Set("Cache-Control", "no-store")
+				http.NotFound(w, r)
+				return
+			}
+			h.ServeHTTP(w, r)
+			return
+		}
 		publicGet := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			(p == "/api/auth/status" || p == "/api/health")
+			p == "/api/auth/status"
 		publicPost := r.Method == http.MethodPost && (p == "/api/auth/init" || p == "/api/auth/login")
 		if publicGet || publicPost {
 			h.ServeHTTP(w, r)

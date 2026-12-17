@@ -38,6 +38,8 @@ COPY dist/${TARGETARCH}/artex /app/artex
 COPY start.sh /app/start.sh
 RUN chmod +x /app/artex /app/start.sh
 COPY skills/ /app/skills/
+# CVE 情报 stdio MCP；运行时由系统设置按需启动。
+COPY tools/cve_intel_mcp/server.py /app/tools/cve_intel_mcp/server.py
 # data/（SQLite + jwt.key）持久化点
 VOLUME ["/app/data"]
 EXPOSE 8787 8788
