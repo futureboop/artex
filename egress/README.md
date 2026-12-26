@@ -31,6 +31,20 @@ ARTEX_PUBLIC_PORT=8787
 ARTEX_EGRESS_SOCKS5=socks5://user:password@203.0.113.10:1080
 ```
 
+For multiple authorized SOCKS5 proxies, keep `ARTEX_EGRESS_SOCKS5` as the
+primary URL (the DNS bridge uses it) and add a comma-separated list:
+
+```dotenv
+ARTEX_EGRESS_SOCKS5=socks5://user:password@203.0.113.10:1080
+ARTEX_EGRESS_SOCKS5_LIST=socks5://user:password@203.0.113.10:1080,socks5://user:password@203.0.113.11:1080,socks5://user:password@203.0.113.12:1080
+```
+
+When the list is set, the gateway creates one outbound per proxy. New TCP/UDP
+connections are distributed by randomly assigning small blocks of the local
+ephemeral port range to each proxy; DNS uses a URLTest group. Every listed
+proxy must support `UDP ASSOCIATE` and be authorized for the deployment. If the
+list is omitted, the single `ARTEX_EGRESS_SOCKS5` behavior is unchanged.
+
 For a new installation, omit `ARTEX_IMAGE` to use the default image. For an
 existing installation, retain its current image tag, `./data` directory, and
 the same Compose project name/`pgdata` volume. Back up the database and data
